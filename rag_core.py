@@ -54,8 +54,8 @@ def get_embeddings():
 
 @lru_cache
 def get_llm(fast: bool = False):
-    return ChatGroq(model=MODEL_FAST if fast else MODEL_MAIN, temperature=0, max_retries=3,
-                    model_kwargs={"reasoning_effort": "low"})
+        return ChatGroq(model=MODEL_FAST if fast else MODEL_MAIN, temperature=0, max_retries=3,
+                    reasoning_effort="low")
 
 
 @lru_cache
