@@ -4,7 +4,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Literal, TypedDict
+from typing import List, TypedDict
 
 try:
     import pymupdf as fitz
@@ -18,7 +18,6 @@ from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langgraph.graph import END, StateGraph
-from pydantic import BaseModel
 
 # ───── الإعدادات (تقدر تغيّرها من Secrets/Environment بدون تعديل الكود) ─────
 MODEL_MAIN = os.getenv("GROQ_MODEL_MAIN", "openai/gpt-oss-120b")   # الإجابة + فحص الهلوسة
@@ -54,7 +53,7 @@ def get_embeddings():
 
 @lru_cache
 def get_llm(fast: bool = False):
-        return ChatGroq(model=MODEL_FAST if fast else MODEL_MAIN, temperature=0, max_retries=3,
+    return ChatGroq(model=MODEL_FAST if fast else MODEL_MAIN, temperature=0, max_retries=3,
                     reasoning_effort="low")
 
 
@@ -128,34 +127,33 @@ def rerank(question, docs):
 
 
 # ───── Self-RAG graders ─────
-class Grade(BaseModel):
-    binary_score: Literal["yes", "no"]
-
-
-def _grader(system, human, fast=True):
-    return ChatPromptTemplate.from_messages([("system", system), ("human", human)]) | \
-        get_llm(fast).with_structured_output(Grade)
+def _yes_no(system, human, inputs, fast=True):
+    """بيسأل الموديل سؤال yes/no ويحلل الرد نصيًا (من غير tool calling)."""
+    prompt = ChatPromptTemplate.from_messages(
+        [("system", system + "\nAnswer with exactly one word: yes or no."), ("human", human)])
+    out = (prompt | get_llm(fast) | StrOutputParser()).invoke(inputs)
+    return re.match(r"\W*yes", out.strip().lower()) is not None
 
 
 def grade_doc(question, doc):
-    g = _grader("You grade whether a retrieved passage is relevant to a user question. It does not need to be "
-                "a strict test; the goal is to filter out wrong retrievals. If the passage has keywords or "
-                "meaning related to the question answer 'yes', otherwise 'no'.",
-                "Passage:\n{document}\n\nQuestion: {question}")
-    return g.invoke({"question": question, "document": doc.page_content}).binary_score == "yes"
+    return _yes_no("You grade whether a retrieved passage is relevant to a user question. It does not need to be "
+                   "a strict test; the goal is to filter out wrong retrievals. If the passage has keywords or "
+                   "meaning related to the question answer 'yes', otherwise 'no'.",
+                   "Passage:\n{document}\n\nQuestion: {question}",
+                   {"question": question, "document": doc.page_content})
 
 
 def grade_grounded(docs_text, generation):
-    g = _grader("You grade whether an answer is fully supported by the given passages. 'yes' = every claim in "
-                "the answer is supported by the passages. 'no' = it contains unsupported information.",
-                "Passages:\n{documents}\n\nAnswer: {generation}", fast=False)
-    return g.invoke({"documents": docs_text, "generation": generation}).binary_score == "yes"
+    return _yes_no("You grade whether an answer is fully supported by the given passages. 'yes' = every claim in "
+                   "the answer is supported by the passages. 'no' = it contains unsupported information.",
+                   "Passages:\n{documents}\n\nAnswer: {generation}",
+                   {"documents": docs_text, "generation": generation}, fast=False)
 
 
 def grade_answer(question, generation):
-    g = _grader("You grade whether an answer actually addresses the user's question. 'yes' or 'no'.",
-                "Question: {question}\n\nAnswer: {generation}")
-    return g.invoke({"question": question, "generation": generation}).binary_score == "yes"
+    return _yes_no("You grade whether an answer actually addresses the user's question. 'yes' or 'no'.",
+                   "Question: {question}\n\nAnswer: {generation}",
+                   {"question": question, "generation": generation})
 
 
 def rewrite_question(question):
