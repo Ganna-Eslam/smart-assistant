@@ -108,7 +108,7 @@ if q := st.chat_input("اكتب سؤالك عن الملفات..."):
                 ans = "حصل خطأ أثناء الإجابة، غالبًا حد الاستخدام المجاني. جرّب تاني بعد دقيقة."
                 st.error(ans)
                 with st.expander("تفاصيل الخطأ"):
-                    st.code(f"{type(e).__name__}: {e}")
+                    st.text(f"{type(e).__name__}: {e}")
             else:
                 st.markdown(ans)
                 if ans != rc.NO_ANSWER:
